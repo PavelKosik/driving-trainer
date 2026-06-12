@@ -42,10 +42,19 @@ The **Maps Embed API is free and unlimited and needs no billing account / credit
 Embedding via the official API is allowed; only bulk-downloading/caching panoramas or
 rebuilding them into other engines is not.
 
+The **🔍 Průzkum** tab additionally needs the **Maps JavaScript API** enabled on the
+same key **and billing active** on the Google Cloud project (free tier: 10 000
+dynamic Street View loads/month — far more than studying needs). Everything else
+works without billing. The street network itself comes from the free
+[Overpass API](https://overpass-api.de) (OpenStreetMap) and is cached locally.
+
 ## How it works
 
 - **🗺️ Mapa** — area map (OpenStreetMap). Click a junction pin to study/edit it.
   Red = new, amber = review, green = learned; a red ring = a spot you got wrong on the exam.
+- **🔍 Průzkum** — free-roam Street View next to a coverage map: drive the area with
+  the panorama arrows, streets you've seen turn green, a coverage % shows what's left.
+  Click the map to teleport; edit the exam-area polygon to fit your school's routes.
 - **🛣️ Trasa** — step through a route; the examiner command shows first, you decide, then reveal.
 - **🎯 Dril** — random examiner commands or random junctions; self-grade ("věděl/nevěděl").
 - **🧭 Orientace** — "which compass direction is <destination>?" — the exact thing that tripped you up.
@@ -70,8 +79,10 @@ src/
   lib/                pure, unit-tested logic
     geo.ts            bearing + 8-point compass + distance
     streetview.ts     Google Embed / external Street View URLs
+    streets.ts        OSM street network: Overpass fetch, 30 m chunks, coverage
     store.ts          load / save / export / import + useArea() hook
+    exploreStore.ts   explore progress (polygon, visited streets) + cache
     drills.ts         status transitions, weighted picker, progress
-  components/         AreaMap, StreetView, JunctionDetail
-  modes/              RouteWalkthrough, Drill, Orientation, PreDriveChecklist
+  components/         AreaMap, StreetView, JunctionDetail, PanoView, CoverageMap
+  modes/              Explore, RouteWalkthrough, Drill, Orientation, PreDriveChecklist
 ```
