@@ -87,6 +87,10 @@ export function PanoView({ apiKey, initial, target, onMove, onNoPano, onAuthErro
         if (pendingTargetRef.current) {
           goTo(svcRef.current, pendingTargetRef.current)
           pendingTargetRef.current = null
+        } else {
+          // Snap the initial position to the nearest real panorama — a raw
+          // position with no imagery nearby renders an all-black panorama.
+          goTo(svcRef.current, { ...initialRef.current, seq: 0 })
         }
       })
       .catch(() => cb.current.onAuthError())
