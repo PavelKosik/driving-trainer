@@ -1,0 +1,128 @@
+import { useCallback, useEffect, useState } from 'react'
+import type { KeyValue } from './store'
+import type { LatLng, StreetChunk } from './streets'
+
+// ---------------------------------------------------------------------------
+// Persistence for the explore mode: the exam polygon + visited chunk ids
+// (small, lives next to the area data) and the fetched street network
+// (large, cache keyed by polygon hash).
+// ---------------------------------------------------------------------------
+
+export const EXPLORE_KEY = 'p4dt.explore.v1'
+export const NETWORK_KEY = 'p4dt.streets.v1'
+
+export interface ExploreState {
+  polygon: LatLng[]
+  visited: string[]
+}
+
+export interface NetworkCache {
+  hash: string
+  chunks: StreetChunk[]
+}
+
+/** Default exam polygon: Nusle / Pankrác around the autoškola. */
+export const DEFAULT_POLYGON: LatLng[] = [
+  { lat: 50.071, lng: 14.408 },
+  { lat: 50.071, lng: 14.45 },
+  { lat: 50.052, lng: 14.455 },
+  { lat: 50.043, lng: 14.443 },
+  { lat: 50.043, lng: 14.414 },
+  { lat: 50.057, lng: 14.405 },
+]
+
+export function defaultExploreState(): ExploreState {
+  return { polygon: DEFAULT_POLYGON.map((p) => ({ ...p })), visited: [] }
+}
+
+export function isExploreState(value: unknown): value is ExploreState {
+  const s = value as ExploreState | null
+  return (
+    !!s &&
+    Array.isArray(s.polygon) &&
+    s.polygon.length >= 3 &&
+    s.polygon.every((p) => typeof p?.lat === 'number' && typeof p?.lng === 'number') &&
+    Array.isArray(s.visited) &&
+    s.visited.every((id) => typeof id === 'string')
+  )
+}
+
+export function loadExploreState(storage: KeyValue): ExploreState {
+  const raw = storage.getItem(EXPLORE_KEY)
+  if (!raw) return defaultExploreState()
+  try {
+    const parsed = JSON.parse(raw)
+    return isExploreState(parsed) ? parsed : defaultExploreState()
+  } catch {
+    return defaultExploreState()
+  }
+}
+
+export function saveExploreState(state: ExploreState, storage: KeyValue): void {
+  storage.setItem(EXPLORE_KEY, JSON.stringify(state))
+}
+
+function isNetworkCache(value: unknown): value is NetworkCache {
+  const c = value as NetworkCache | null
+  return !!c && typeof c.hash === 'string' && Array.isArray(c.chunks)
+}
+
+export function loadNetworkCache(storage: KeyValue): NetworkCache | null {
+  const raw = storage.getItem(NETWORK_KEY)
+  if (!raw) return null
+  try {
+    const parsed = JSON.parse(raw)
+    return isNetworkCache(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+/** Best-effort: a large network can exceed the localStorage quota — then we just refetch next time. */
+export function saveNetworkCache(cache: NetworkCache, storage: KeyValue): void {
+  try {
+    storage.setItem(NETWORK_KEY, JSON.stringify(cache))
+  } catch {
+    // quota exceeded — skip caching
+  }
+}
+
+// --- React hook ---------------------------------------------------------------
+
+export interface ExploreStore {
+  state: ExploreState
+  markVisited: (ids: string[]) => void
+  setPolygon: (polygon: LatLng[]) => void
+  resetVisited: () => void
+}
+
+export function useExplore(): ExploreStore {
+  const storage: KeyValue = window.localStorage
+  const [state, setState] = useState<ExploreState>(() => loadExploreState(storage))
+
+  useEffect(() => {
+    saveExploreState(state, storage)
+  }, [state, storage])
+
+  const markVisited = useCallback((ids: string[]) => {
+    setState((s) => {
+      const set = new Set(s.visited)
+      let changed = false
+      for (const id of ids) {
+        if (!set.has(id)) {
+          set.add(id)
+          changed = true
+        }
+      }
+      return changed ? { ...s, visited: [...set] } : s
+    })
+  }, [])
+
+  const setPolygon = useCallback(
+    (polygon: LatLng[]) => setState((s) => ({ ...s, polygon })),
+    [],
+  )
+  const resetVisited = useCallback(() => setState((s) => ({ ...s, visited: [] })), [])
+
+  return { state, markVisited, setPolygon, resetVisited }
+}

@@ -1,0 +1,90 @@
+import { describe, it, expect } from 'vitest'
+import {
+  DEFAULT_POLYGON,
+  EXPLORE_KEY,
+  NETWORK_KEY,
+  defaultExploreState,
+  isExploreState,
+  loadExploreState,
+  loadNetworkCache,
+  saveExploreState,
+  saveNetworkCache,
+} from './exploreStore'
+import type { KeyValue } from './store'
+
+function fakeStorage(initial: Record<string, string> = {}): KeyValue {
+  const m = new Map(Object.entries(initial))
+  return {
+    getItem: (k) => (m.has(k) ? m.get(k)! : null),
+    setItem: (k, v) => void m.set(k, v),
+    removeItem: (k) => void m.delete(k),
+  }
+}
+
+describe('isExploreState', () => {
+  it('accepts a valid state', () => {
+    expect(isExploreState({ polygon: DEFAULT_POLYGON, visited: ['1:0'] })).toBe(true)
+  })
+  it('rejects garbage', () => {
+    expect(isExploreState(null)).toBe(false)
+    expect(isExploreState({ polygon: [], visited: [] })).toBe(false) // <3 vertices
+    expect(isExploreState({ polygon: DEFAULT_POLYGON, visited: [1] })).toBe(false)
+    expect(isExploreState({ polygon: [{ lat: 'x', lng: 0 }], visited: [] })).toBe(false)
+  })
+})
+
+describe('explore state persistence', () => {
+  it('returns the default when storage is empty', () => {
+    expect(loadExploreState(fakeStorage())).toEqual(defaultExploreState())
+  })
+  it('round-trips', () => {
+    const s = fakeStorage()
+    const state = { polygon: DEFAULT_POLYGON, visited: ['1:0', '1:1'] }
+    saveExploreState(state, s)
+    expect(loadExploreState(s)).toEqual(state)
+  })
+  it('falls back to default on invalid JSON', () => {
+    const s = fakeStorage({ [EXPLORE_KEY]: '{nope' })
+    expect(loadExploreState(s)).toEqual(defaultExploreState())
+  })
+  it('falls back to default on valid JSON with wrong shape', () => {
+    const s = fakeStorage({ [EXPLORE_KEY]: JSON.stringify({ foo: 1 }) })
+    expect(loadExploreState(s)).toEqual(defaultExploreState())
+  })
+})
+
+describe('network cache', () => {
+  const cache = {
+    hash: 'abc',
+    chunks: [
+      {
+        id: '1:0',
+        wayId: 1,
+        name: 'X',
+        a: { lat: 0, lng: 0 },
+        b: { lat: 0, lng: 0.0003 },
+        mid: { lat: 0, lng: 0.00015 },
+      },
+    ],
+  }
+  it('round-trips', () => {
+    const s = fakeStorage()
+    saveNetworkCache(cache, s)
+    expect(loadNetworkCache(s)).toEqual(cache)
+  })
+  it('returns null when empty or malformed', () => {
+    expect(loadNetworkCache(fakeStorage())).toBeNull()
+    expect(loadNetworkCache(fakeStorage({ [NETWORK_KEY]: '{bad' }))).toBeNull()
+    expect(loadNetworkCache(fakeStorage({ [NETWORK_KEY]: JSON.stringify({ hash: 1 }) }))).toBeNull()
+  })
+  it('swallows quota errors on save', () => {
+    const throwing: KeyValue = {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('QuotaExceededError')
+      },
+      removeItem: () => undefined,
+    }
+    expect(() => saveNetworkCache(cache, throwing)).not.toThrow()
+  })
+})
