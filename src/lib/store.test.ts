@@ -4,6 +4,8 @@ import {
   saveArea,
   exportArea,
   importArea,
+  exportAll,
+  importAll,
   patchJunction,
   patchDestination,
   upsertJunction,
@@ -11,6 +13,7 @@ import {
   type KeyValue,
 } from './store'
 import type { ExamArea, Junction } from '../types/model'
+import { DEFAULT_POLYGON } from './exploreStore'
 
 function fakeStorage(initial: Record<string, string> = {}): KeyValue {
   const m = new Map(Object.entries(initial))
@@ -107,5 +110,36 @@ describe('immutable updates', () => {
     const replaced = upsertJunction(area(), j('a', { name: 'A2' }))
     expect(replaced.junctions).toHaveLength(2)
     expect(replaced.junctions[0].name).toBe('A2')
+  })
+})
+
+describe('exportAll / importAll', () => {
+  const explore = { polygon: DEFAULT_POLYGON, visited: ['1:0'] }
+
+  it('round-trips area + explore', () => {
+    const json = exportAll(area(), explore)
+    const result = importAll(json)
+    expect(result.area).toEqual(area())
+    expect(result.explore).toEqual(explore)
+  })
+  it('exports without an explore block when null', () => {
+    const json = exportAll(area(), null)
+    expect(JSON.parse(json)).not.toHaveProperty('explore')
+  })
+  it('imports legacy files without explore', () => {
+    const result = importAll(exportArea(area()))
+    expect(result.area).toEqual(area())
+    expect(result.explore).toBeNull()
+  })
+  it('drops an invalid explore block instead of failing', () => {
+    const json = JSON.stringify({ ...area(), explore: { polygon: 'nope' } })
+    expect(importAll(json).explore).toBeNull()
+  })
+  it('does not leak the explore key into the imported area', () => {
+    const result = importAll(exportAll(area(), explore))
+    expect(result.area).not.toHaveProperty('explore')
+  })
+  it('still rejects files that are not an ExamArea', () => {
+    expect(() => importAll('{"explore": {}}')).toThrow()
   })
 })

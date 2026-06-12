@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Destination, ExamArea, Junction } from '../types/model'
+import { isExploreState, type ExploreState } from './exploreStore'
 
 export const STORAGE_KEY = 'p4dt.area.v1'
 
@@ -48,6 +49,26 @@ export function importArea(json: string): ExamArea {
     throw new Error('Neplatný soubor: chybí junctions / destinations / routes / school.')
   }
   return parsed
+}
+
+/** Export area + optional explore progress in one file (back-compatible superset). */
+export function exportAll(area: ExamArea, explore: ExploreState | null): string {
+  return JSON.stringify(explore ? { ...area, explore } : area, null, 2)
+}
+
+export interface ImportResult {
+  area: ExamArea
+  explore: ExploreState | null
+}
+
+/** Parse an exported file; tolerates files from before the explore mode existed. */
+export function importAll(json: string): ImportResult {
+  const parsed = JSON.parse(json)
+  if (!isExamArea(parsed)) {
+    throw new Error('Neplatný soubor: chybí junctions / destinations / routes / school.')
+  }
+  const { explore, ...area } = parsed as ExamArea & { explore?: unknown }
+  return { area: area as ExamArea, explore: isExploreState(explore) ? explore : null }
 }
 
 // --- Immutable update helpers -------------------------------------------------
