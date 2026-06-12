@@ -20,7 +20,7 @@ function junctionIcon(j: Junction, selected: boolean): L.DivIcon {
   })
 }
 
-function labelIcon(text: string, variant: 'school' | 'dest'): L.DivIcon {
+export function labelIcon(text: string, variant: 'school' | 'dest'): L.DivIcon {
   return L.divIcon({
     className: 'p4-label-marker',
     html: `<span class="p4-label ${variant}">${text}</span>`,
