@@ -58,8 +58,10 @@ export function polygonHash(poly: LatLng[]): string {
   return String(h >>> 0)
 }
 
-/** Chop a way's polyline into ~chunkLen-metre chunks. Tails under 5 m are dropped. */
+/** Chop a way's polyline into ~chunkLen-metre chunks. Tails under 5 m are dropped.
+ *  Returns [] immediately for non-positive chunkLen to avoid an infinite loop. */
 export function chopWay(way: RawWay, chunkLen: number = CHUNK_LEN): StreetChunk[] {
+  if (chunkLen <= 0) return []
   const pts: LatLng[] = way.geometry.map((g) => ({ lat: g.lat, lng: g.lon }))
   const chunks: StreetChunk[] = []
   if (pts.length < 2) return chunks
@@ -162,7 +164,11 @@ export function overpassQuery(polygon: LatLng[]): string {
 }
 
 export function parseOverpass(data: unknown): RawWay[] {
-  const elements = (data as { elements?: unknown[] } | null)?.elements
+  const body = data as { elements?: unknown[]; remark?: string } | null
+  if (typeof body?.remark === 'string' && /timed?[ _]?out|runtime error/i.test(body.remark)) {
+    throw new Error('Overpass dotaz vypršel — zkus to znovu, případně zmenši oblast.')
+  }
+  const elements = body?.elements
   if (!Array.isArray(elements)) throw new Error('Neplatná odpověď Overpass API.')
   return elements.filter((e): e is RawWay => {
     const w = e as RawWay & { type?: string }

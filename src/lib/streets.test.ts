@@ -81,6 +81,24 @@ describe('chopWay', () => {
   it('returns [] for degenerate ways', () => {
     expect(chopWay({ id: 1, geometry: [{ lat: 0, lon: 0 }] })).toEqual([])
   })
+  it('tolerates duplicate consecutive points (zero-length segments)', () => {
+    const way: RawWay = {
+      id: 4,
+      geometry: [{ lat: 0, lon: 0 }, { lat: 0, lon: 0 }, { lat: 0.00135, lon: 0 }],
+    }
+    const chunks = chopWay(way)
+    expect(chunks).toHaveLength(5)
+    for (const c of chunks) {
+      expect(Number.isFinite(c.mid.lat)).toBe(true)
+      expect(Number.isFinite(c.mid.lng)).toBe(true)
+    }
+  })
+  it('returns [] for an all-duplicate way', () => {
+    expect(chopWay({ id: 5, geometry: [{ lat: 0, lon: 0 }, { lat: 0, lon: 0 }] })).toEqual([])
+  })
+  it('returns [] for a non-positive chunkLen instead of looping forever', () => {
+    expect(chopWay(way150(), 0)).toEqual([])
+  })
 })
 
 import {
@@ -161,6 +179,20 @@ describe('parseOverpass', () => {
   })
   it('throws on a malformed response', () => {
     expect(() => parseOverpass({ remark: 'timeout' })).toThrow()
+  })
+  it('throws when the response carries a timeout remark, even with elements', () => {
+    const data = {
+      remark: 'runtime error: Query timed out in "query" at line 1 after 60 seconds.',
+      elements: [{ type: 'way', id: 1, geometry: [{ lat: 0, lon: 0 }, { lat: 1, lon: 1 }] }],
+    }
+    expect(() => parseOverpass(data)).toThrow()
+  })
+  it('ignores harmless remarks', () => {
+    const data = {
+      remark: 'note: something informational',
+      elements: [{ type: 'way', id: 1, geometry: [{ lat: 0, lon: 0 }, { lat: 1, lon: 1 }] }],
+    }
+    expect(parseOverpass(data)).toHaveLength(1)
   })
 })
 
