@@ -106,12 +106,29 @@ function LiveMarker({ pos, heading, follow }: { pos: LatLng | null; heading: num
   return null
 }
 
+/** Teleport on single click only — delayed so a double-click zoom can cancel it. */
 function ClickTeleport({ enabled, onTeleport }: { enabled: boolean; onTeleport: (p: LatLng) => void }) {
+  const timerRef = useRef<number | null>(null)
   useMapEvents({
     click(e) {
-      if (enabled && e.originalEvent.detail <= 1) onTeleport({ lat: e.latlng.lat, lng: e.latlng.lng })
+      if (!enabled) return
+      if (timerRef.current) window.clearTimeout(timerRef.current)
+      const p = { lat: e.latlng.lat, lng: e.latlng.lng }
+      timerRef.current = window.setTimeout(() => onTeleport(p), 250)
+    },
+    dblclick() {
+      if (timerRef.current) {
+        window.clearTimeout(timerRef.current)
+        timerRef.current = null
+      }
     },
   })
+  useEffect(
+    () => () => {
+      if (timerRef.current) window.clearTimeout(timerRef.current)
+    },
+    [],
+  )
   return null
 }
 

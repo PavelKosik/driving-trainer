@@ -21,7 +21,7 @@ npm run dev        # opens http://localhost:5173
 Other scripts:
 
 ```bash
-npm run test       # watch unit tests (geo / store / drills / street-view)
+npm run test       # watch unit tests (geo / store / drills / street-view / streets / explore-store)
 npm run test:run   # run tests once
 npm run typecheck  # tsc --noEmit
 npm run build      # typecheck + production build

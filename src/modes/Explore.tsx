@@ -60,8 +60,9 @@ export function Explore({ area }: Props) {
   }, [])
 
   useEffect(() => {
+    if (!key) return // setup card is showing — don't hit Overpass for nothing
     void loadNetwork(ex.state.polygon)
-  }, [ex.state.polygon, loadNetwork])
+  }, [key, ex.state.polygon, loadNetwork])
 
   const handleMove = useCallback(
     (p: LatLng, h: number) => {
