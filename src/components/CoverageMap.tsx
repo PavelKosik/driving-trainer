@@ -3,6 +3,7 @@ import {
   CircleMarker,
   MapContainer,
   Marker,
+  Polyline,
   TileLayer,
   Tooltip,
   useMap,
@@ -211,6 +212,9 @@ export interface CoverageMapProps {
   school: { name: string; lat: number; lng: number }
   start: { name: string; lat: number; lng: number }
   fuel: { name: string; lat: number; lng: number }[]
+  onFuelClick: (f: { name: string; lat: number; lng: number }) => void
+  /** Highlighted driving route (exam start → selected station). */
+  route: LatLng[] | null
   center: LatLng
   zoom: number
 }
@@ -250,9 +254,21 @@ export function CoverageMap(props: CoverageMapProps) {
         position={[props.start.lat, props.start.lng]}
         icon={labelIcon('🏁 Start zkoušky', 'school')}
       />
+      {props.route && (
+        <Polyline
+          positions={props.route.map((p) => [p.lat, p.lng] as [number, number])}
+          pathOptions={{ color: '#3b82f6', weight: 5, opacity: 0.8 }}
+          interactive={false}
+        />
+      )}
       {props.fuel.map((f) => (
-        <Marker key={f.name} position={[f.lat, f.lng]} icon={labelIcon('⛽', 'dest')}>
-          <Tooltip>{f.name}</Tooltip>
+        <Marker
+          key={f.name}
+          position={[f.lat, f.lng]}
+          icon={labelIcon('⛽', 'dest')}
+          eventHandlers={{ click: () => props.onFuelClick(f) }}
+        >
+          <Tooltip>{f.name} — klikni pro trasu</Tooltip>
         </Marker>
       ))}
     </MapContainer>

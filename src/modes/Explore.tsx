@@ -10,6 +10,7 @@ import {
   type StreetChunk,
 } from '../lib/streets'
 import { loadNetworkCache, saveNetworkCache, useExplore } from '../lib/exploreStore'
+import { fetchRoute } from '../lib/route'
 import { EXAM_START, FUEL_STATIONS } from '../data/seed'
 import { PanoView, type PanoTarget } from '../components/PanoView'
 import { CoverageMap } from '../components/CoverageMap'
@@ -34,6 +35,9 @@ export function Explore({ area }: Props) {
   const [draft, setDraft] = useState<LatLng[] | null>(null)
   const [follow, setFollow] = useState(true)
   const [mapBig, setMapBig] = useState(false)
+  const [route, setRoute] = useState<{ name: string; points: LatLng[]; distanceM: number } | null>(null)
+  const [routeStatus, setRouteStatus] = useState<'idle' | 'loading' | 'error'>('idle')
+  const routeGenRef = useRef(0)
 
   const visited = useMemo(() => new Set(ex.state.visited), [ex.state.visited])
 
@@ -83,6 +87,31 @@ export function Explore({ area }: Props) {
     if (ids.length) ex.markVisited(ids)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chunks])
+
+  const selectFuel = useCallback(
+    async (f: { name: string; lat: number; lng: number }) => {
+      const gen = ++routeGenRef.current
+      if (route?.name === f.name) {
+        // clicking the selected station again clears the route
+        setRoute(null)
+        setRouteStatus('idle')
+        return
+      }
+      setRouteStatus('loading')
+      try {
+        const r = await fetchRoute(EXAM_START, f)
+        if (gen !== routeGenRef.current) return
+        setRoute({ name: f.name, ...r })
+        setRouteStatus('idle')
+      } catch {
+        if (gen === routeGenRef.current) {
+          setRoute(null)
+          setRouteStatus('error')
+        }
+      }
+    },
+    [route],
+  )
 
   const teleport = useCallback((p: LatLng) => {
     setNoPano(false)
@@ -137,6 +166,23 @@ export function Explore({ area }: Props) {
           <button className="btn small" onClick={() => void loadNetwork(ex.state.polygon)}>
             Zkusit znovu
           </button>
+        )}
+        {routeStatus === 'loading' && <span className="muted">Hledám trasu…</span>}
+        {routeStatus === 'error' && <span className="muted">Trasu se nepodařilo načíst — zkus to znovu.</span>}
+        {route && (
+          <span className="muted">
+            🔵 Start → ⛽ {route.name} · {(route.distanceM / 1000).toFixed(1)} km{' '}
+            <button
+              className="btn small ghost"
+              onClick={() => {
+                routeGenRef.current++ // invalidate any in-flight fetch
+                setRoute(null)
+                setRouteStatus('idle')
+              }}
+            >
+              ✕
+            </button>
+          </span>
         )}
         <label className="chk" style={{ marginLeft: 'auto' }}>
           <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
@@ -215,6 +261,8 @@ export function Explore({ area }: Props) {
             school={area.school}
             start={EXAM_START}
             fuel={FUEL_STATIONS}
+            onFuelClick={(f) => void selectFuel(f)}
+            route={route?.points ?? null}
             center={{ lat: EXAM_START.lat, lng: EXAM_START.lng }}
             zoom={area.zoom}
           />
