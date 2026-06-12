@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { seedArea } from './data/seed'
-import { exportArea, importArea, useArea } from './lib/store'
+import { exportAll, importAll, useArea } from './lib/store'
+import { loadExploreState, saveExploreState } from './lib/exploreStore'
 import { progress } from './lib/drills'
 import { AreaMap } from './components/AreaMap'
 import { JunctionDetail } from './components/JunctionDetail'
@@ -8,11 +9,13 @@ import { Orientation } from './modes/Orientation'
 import { RouteWalkthrough } from './modes/RouteWalkthrough'
 import { Drill } from './modes/Drill'
 import { PreDriveChecklist } from './modes/PreDriveChecklist'
+import { Explore } from './modes/Explore'
 
-type View = 'map' | 'route' | 'drill' | 'orient' | 'checklist'
+type View = 'map' | 'explore' | 'route' | 'drill' | 'orient' | 'checklist'
 
 const TABS: { id: View; label: string }[] = [
   { id: 'map', label: '🗺️ Mapa' },
+  { id: 'explore', label: '🔍 Průzkum' },
   { id: 'route', label: '🛣️ Trasa' },
   { id: 'drill', label: '🎯 Dril' },
   { id: 'orient', label: '🧭 Orientace' },
@@ -24,12 +27,15 @@ export default function App() {
   const { area } = store
   const [view, setView] = useState<View>('map')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [exploreEpoch, setExploreEpoch] = useState(0)
   const fileRef = useRef<HTMLInputElement>(null)
   const prog = progress(area)
   const selected = area.junctions.find((j) => j.id === selectedId) ?? null
 
   const doExport = () => {
-    const blob = new Blob([exportArea(area)], { type: 'application/json' })
+    const blob = new Blob([exportAll(area, loadExploreState(window.localStorage))], {
+      type: 'application/json',
+    })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
@@ -40,7 +46,12 @@ export default function App() {
 
   const doImport = async (file: File) => {
     try {
-      store.replaceArea(importArea(await file.text()))
+      const result = importAll(await file.text())
+      store.replaceArea(result.area)
+      if (result.explore) {
+        saveExploreState(result.explore, window.localStorage)
+        setExploreEpoch((n) => n + 1)
+      }
     } catch (e) {
       alert('Import selhal: ' + (e as Error).message)
     }
@@ -114,6 +125,7 @@ export default function App() {
             </aside>
           </div>
         )}
+        {view === 'explore' && <Explore key={exploreEpoch} area={area} />}
         {view === 'route' && <RouteWalkthrough area={area} />}
         {view === 'drill' && <Drill area={area} onPatch={store.updateJunction} />}
         {view === 'orient' && <Orientation area={area} />}
