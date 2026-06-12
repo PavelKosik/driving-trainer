@@ -4,6 +4,7 @@ import {
   EXPLORE_KEY,
   NETWORK_KEY,
   defaultExploreState,
+  exportableExploreState,
   isExploreState,
   loadExploreState,
   loadNetworkCache,
@@ -64,6 +65,28 @@ describe('explore state persistence', () => {
   it('falls back to default on valid JSON with wrong shape', () => {
     const s = fakeStorage({ [EXPLORE_KEY]: JSON.stringify({ foo: 1 }) })
     expect(loadExploreState(s)).toEqual(defaultExploreState())
+  })
+})
+
+describe('exportableExploreState', () => {
+  it('returns null for an untouched default state (nothing worth exporting)', () => {
+    expect(exportableExploreState(fakeStorage())).toBeNull()
+    const s = fakeStorage()
+    saveExploreState(defaultExploreState(), s)
+    expect(exportableExploreState(s)).toBeNull()
+  })
+  it('returns the state once something was visited', () => {
+    const s = fakeStorage()
+    const state = { polygon: DEFAULT_POLYGON, visited: ['1:0'] }
+    saveExploreState(state, s)
+    expect(exportableExploreState(s)).toEqual(state)
+  })
+  it('returns the state once the polygon was edited, even with nothing visited', () => {
+    const s = fakeStorage()
+    const edited = DEFAULT_POLYGON.map((p, i) => (i === 0 ? { lat: p.lat + 0.01, lng: p.lng } : p))
+    const state = { polygon: edited, visited: [] }
+    saveExploreState(state, s)
+    expect(exportableExploreState(s)).toEqual(state)
   })
 })
 

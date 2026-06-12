@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { importLibrary, setOptions } from '@googlemaps/js-api-loader'
 import type { LatLng } from '../lib/streets'
 
@@ -38,8 +38,12 @@ export function PanoView({ apiKey, initial, target, onMove, onNoPano, onAuthErro
   const divRef = useRef<HTMLDivElement>(null)
   const panoRef = useRef<google.maps.StreetViewPanorama | null>(null)
   const svcRef = useRef<google.maps.StreetViewService | null>(null)
+  // Latest-ref for the callbacks, updated in an effect (not during render)
+  // so the panorama's long-lived listeners always see the current props.
   const cb = useRef({ onMove, onNoPano, onAuthError })
-  cb.current = { onMove, onNoPano, onAuthError }
+  useLayoutEffect(() => {
+    cb.current = { onMove, onNoPano, onAuthError }
+  })
   const initialRef = useRef(initial)
   const pendingTargetRef = useRef<PanoTarget | null>(null)
 

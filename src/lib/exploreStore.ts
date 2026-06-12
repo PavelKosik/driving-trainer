@@ -67,6 +67,17 @@ export function saveExploreState(state: ExploreState, storage: KeyValue): void {
   }
 }
 
+/**
+ * Explore state worth bundling into an export, or null when it's still the
+ * untouched default — so importing a file from a machine that never opened
+ * Průzkum doesn't wipe the importer's progress.
+ */
+export function exportableExploreState(storage: KeyValue): ExploreState | null {
+  const state = loadExploreState(storage)
+  if (state.visited.length > 0) return state
+  return JSON.stringify(state.polygon) === JSON.stringify(DEFAULT_POLYGON) ? null : state
+}
+
 function isNetworkCache(value: unknown): value is NetworkCache {
   const c = value as NetworkCache | null
   return (

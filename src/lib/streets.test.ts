@@ -129,6 +129,13 @@ describe('findNearbyChunkIds', () => {
     expect(ids).toEqual(['7:0'])
     expect(VISIT_RADIUS).toBe(30)
   })
+  it('includes a midpoint sitting just inside the radius (prefilter must be conservative)', () => {
+    // The 7:0 midpoint is at lat ≈ 0.0001349°; this point is ≈ 29.98 m from it —
+    // inside the 30 m radius, but a non-conservative bounding box (the old
+    // 111 320 m/° constant) rejects it before the exact distance check runs.
+    const ids = findNearbyChunkIds(chunks, { lat: 0.000135 + 0.0002695, lng: 14.4 })
+    expect(ids).toContain('7:0')
+  })
 })
 
 describe('coverage', () => {
@@ -158,9 +165,18 @@ describe('streetBreakdown', () => {
 describe('overpassQuery', () => {
   it('embeds the polygon and drivable highway filter', () => {
     const q = overpassQuery(square)
-    expect(q).toContain('poly:"0 0 0 1 1 1 1 0"')
+    expect(q).toContain('poly:"0.000000 0.000000 0.000000 1.000000 1.000000 1.000000 1.000000 0.000000"')
     expect(q).toContain('residential')
     expect(q).toContain('out geom')
+  })
+  it('formats coordinates in plain decimal, never exponential notation', () => {
+    // 1e-7 stringifies as "1e-7" by default, which Overpass's poly parser rejects
+    const q = overpassQuery([
+      { lat: 1e-7, lng: 0 },
+      { lat: 0, lng: 1 },
+      { lat: 1, lng: 1 },
+    ])
+    expect(q).not.toMatch(/[0-9]e-/i)
   })
 })
 

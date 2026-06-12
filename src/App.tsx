@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { seedArea } from './data/seed'
 import { exportAll, importAll, useArea } from './lib/store'
-import { loadExploreState, saveExploreState } from './lib/exploreStore'
+import { exportableExploreState, saveExploreState } from './lib/exploreStore'
 import { progress } from './lib/drills'
 import { AreaMap } from './components/AreaMap'
 import { JunctionDetail } from './components/JunctionDetail'
@@ -33,7 +33,7 @@ export default function App() {
   const selected = area.junctions.find((j) => j.id === selectedId) ?? null
 
   const doExport = () => {
-    const blob = new Blob([exportAll(area, loadExploreState(window.localStorage))], {
+    const blob = new Blob([exportAll(area, exportableExploreState(window.localStorage))], {
       type: 'application/json',
     })
     const url = URL.createObjectURL(blob)

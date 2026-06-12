@@ -12,7 +12,11 @@ export interface LatLng {
 }
 
 export interface StreetChunk {
-  /** Stable id: `${wayId}:${index}` */
+  /**
+   * `${wayId}:${index}` — stable for a given way geometry. Upstream OSM edits
+   * (way splits, added nodes) can shift indices on a later refetch; stale
+   * visited ids degrade gracefully because coverage() iterates chunks, not ids.
+   */
   id: string
   wayId: number
   name: string
@@ -31,6 +35,8 @@ export interface RawWay {
 export const CHUNK_LEN = 30
 export const VISIT_RADIUS = 30
 export const UNNAMED = '(beze jména)'
+/** Way tails shorter than this are dropped instead of becoming a tiny chunk. */
+const MIN_TAIL_M = 5
 
 function lerp(a: LatLng, b: LatLng, t: number): LatLng {
   return { lat: a.lat + (b.lat - a.lat) * t, lng: a.lng + (b.lng - a.lng) * t }
@@ -58,7 +64,7 @@ export function polygonHash(poly: LatLng[]): string {
   return String(h >>> 0)
 }
 
-/** Chop a way's polyline into ~chunkLen-metre chunks. Tails under 5 m are dropped.
+/** Chop a way's polyline into ~chunkLen-metre chunks. Tails under MIN_TAIL_M are dropped.
  *  Returns [] immediately for non-positive chunkLen to avoid an infinite loop. */
 export function chopWay(way: RawWay, chunkLen: number = CHUNK_LEN): StreetChunk[] {
   if (chunkLen <= 0) return []
@@ -86,13 +92,16 @@ export function chopWay(way: RawWay, chunkLen: number = CHUNK_LEN): StreetChunk[
     }
     acc += segLen
   }
-  if (acc > 5) push(chunkStart, pts[pts.length - 1])
+  if (acc > MIN_TAIL_M) push(chunkStart, pts[pts.length - 1])
   return chunks
 }
 
 // --- Snapping & coverage --------------------------------------------------
 
-const METERS_PER_DEG_LAT = 111_320
+/** Same Earth model as distanceMeters (R = 6371 km): π·R/180 ≈ 111 195 m/°. */
+const METERS_PER_DEG_LAT = (Math.PI * 6371000) / 180
+/** Inflate the bounding box so it can never reject a point the exact check accepts. */
+const BBOX_SLACK = 1.05
 
 /**
  * Ids of chunks whose midpoint lies within `radius` metres of `pos`.
@@ -103,8 +112,8 @@ export function findNearbyChunkIds(
   pos: LatLng,
   radius: number = VISIT_RADIUS,
 ): string[] {
-  const dLat = radius / METERS_PER_DEG_LAT
-  const dLng = radius / (METERS_PER_DEG_LAT * Math.max(0.2, Math.cos(toRad(pos.lat))))
+  const dLat = (radius * BBOX_SLACK) / METERS_PER_DEG_LAT
+  const dLng = (radius * BBOX_SLACK) / (METERS_PER_DEG_LAT * Math.max(0.2, Math.cos(toRad(pos.lat))))
   const out: string[] = []
   for (const c of chunks) {
     if (Math.abs(c.mid.lat - pos.lat) > dLat || Math.abs(c.mid.lng - pos.lng) > dLng) continue
@@ -159,7 +168,9 @@ const DRIVABLE =
   '|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link'
 
 export function overpassQuery(polygon: LatLng[]): string {
-  const poly = polygon.map((p) => `${p.lat} ${p.lng}`).join(' ')
+  // toFixed keeps coordinates in plain decimal — JS default stringification
+  // turns values like 1e-7 into exponential notation, which Overpass rejects.
+  const poly = polygon.map((p) => `${p.lat.toFixed(6)} ${p.lng.toFixed(6)}`).join(' ')
   return `[out:json][timeout:60];way["highway"~"^(${DRIVABLE})$"](poly:"${poly}");out geom;`
 }
 
@@ -181,6 +192,9 @@ export function buildNetwork(ways: RawWay[], polygon: LatLng[]): StreetChunk[] {
   return ways.flatMap((w) => chopWay(w)).filter((c) => pointInPolygon(c.mid, polygon))
 }
 
+/** Client-side cap slightly above the server-side `[timeout:60]` in the query. */
+const FETCH_TIMEOUT_MS = 70_000
+
 export async function fetchStreetNetwork(
   polygon: LatLng[],
   fetchFn: typeof fetch = fetch,
@@ -189,6 +203,7 @@ export async function fetchStreetNetwork(
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: 'data=' + encodeURIComponent(overpassQuery(polygon)),
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   })
   if (!res.ok) throw new Error(`Overpass HTTP ${res.status}`)
   return buildNetwork(parseOverpass(await res.json()), polygon)
