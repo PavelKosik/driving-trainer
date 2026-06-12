@@ -898,7 +898,7 @@ Create `src/components/PanoView.tsx`:
 
 ```tsx
 import { useEffect, useRef } from 'react'
-import { Loader } from '@googlemaps/js-api-loader'
+import { importLibrary, setOptions } from '@googlemaps/js-api-loader'
 import type { LatLng } from '../lib/streets'
 
 declare global {
@@ -906,6 +906,16 @@ declare global {
     /** Google Maps calls this on auth/billing failure. */
     gm_authFailure?: () => void
   }
+}
+
+// js-api-loader v2: options may only be set once, before the first importLibrary.
+let optionsSet = false
+function loadStreetViewLib(apiKey: string): Promise<google.maps.StreetViewLibrary> {
+  if (!optionsSet) {
+    setOptions({ key: apiKey, v: 'weekly' })
+    optionsSet = true
+  }
+  return importLibrary('streetView')
 }
 
 export interface PanoTarget extends LatLng {
@@ -934,9 +944,7 @@ export function PanoView({ apiKey, initial, target, onMove, onNoPano, onAuthErro
   useEffect(() => {
     let cancelled = false
     window.gm_authFailure = () => cb.current.onAuthError()
-    const loader = new Loader({ apiKey, version: 'weekly' })
-    loader
-      .importLibrary('streetView')
+    loadStreetViewLib(apiKey)
       .then((lib) => {
         if (cancelled || !divRef.current) return
         const pano = new lib.StreetViewPanorama(divRef.current, {
