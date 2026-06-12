@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="cs">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <title>VR Drive-Through — Praha 4</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: system-ui, sans-serif; }
+      #app { position: fixed; inset: 0; }
+      #hud {
+        position: fixed; top: 12px; left: 12px; z-index: 10; width: 360px; max-width: calc(100vw - 24px);
+        background: rgba(15, 23, 42, 0.88); color: #e2e8f0;
+        border: 1px solid #334155; border-left: 4px solid #6366f1; border-radius: 10px; padding: 12px 14px;
+        font-size: 13px; line-height: 1.45;
+      }
+      #hud b { color: #818cf8; }
+      #hud .muted { color: #94a3b8; font-size: 12px; margin-top: 4px; }
+      #hud .row { display: flex; gap: 6px; margin-top: 8px; }
+      #hud input { flex: 1; min-width: 0; }
+      #hud input, #hud button { font: inherit; padding: 7px 9px; border-radius: 7px; border: 1px solid #334155; background: #0f172a; color: #e2e8f0; }
+      #hud button { background: #6366f1; border-color: #6366f1; color: #fff; cursor: pointer; }
+      #status { margin-top: 8px; }
+      .err { color: #fca5a5; }
+    </style>
+    <!-- three.js resolved from node_modules by Vite; window.ROUTE + window.__MLY come from these: -->
+    <script src="./token.js"></script>
+    <script src="./route-data.js"></script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="hud">
+      <div><b>VR Drive-Through</b> — Praha 4 zkušební trasa</div>
+      <div class="muted">PC: táhni myší = rozhlížej · <b>→ / mezerník</b> = dál · <b>←</b> = zpět · <b>1/2/3</b> = trasa.<br/>VR: hlava = rozhlížej · <b>spoušť</b> = dál. (Trasu vyber níž PŘED vstupem do VR.)</div>
+      <div class="row">
+        <select id="route" style="flex:1;min-width:0"></select>
+      </div>
+      <div class="row">
+        <input id="token" type="password" placeholder="Mapillary token (MLY|...)" autocomplete="off" />
+        <button id="start">Načíst</button>
+      </div>
+      <div class="muted" id="status">—</div>
+    </div>
+
+    <script type="module">
+      import * as THREE from 'three'
+      import { VRButton } from 'three/examples/jsm/webxr/VRButton.js'
+
+      let ROUTE = window.ROUTE || []
+      const ROUTES = window.ROUTES || (ROUTE.length ? [{ id: 'r', name: 'Trasa', stops: ROUTE }] : [])
+      const statusEl = document.getElementById('status')
+      const tokenEl = document.getElementById('token')
+      const routeEl = document.getElementById('route')
+      let routeIdx = 0
+
+      let camera, scene, renderer, material, panelTex, panelCtx
+      let idx = 0, revealed = false, loading = false, lastMeta = null
+      let lon = 0, lat = 0, dragging = false, dx0 = 0, dy0 = 0, lon0 = 0, lat0 = 0
+
+      tokenEl.value = window.__MLY || localStorage.getItem('mly_token') || ''
+
+      // ---- route selection (dropdown / number keys 1-9 / ?route= param) ----
+      ;(function setupRoutes() {
+        const param = new URLSearchParams(location.search).get('route')
+        if (param) {
+          const i = ROUTES.findIndex((r) => String(r.id).toLowerCase() === param.toLowerCase())
+          if (i >= 0) routeIdx = i
+        }
+        ROUTES.forEach((r, i) => {
+          const o = document.createElement('option')
+          o.value = String(i); o.textContent = r.name
+          routeEl.appendChild(o)
+        })
+        routeEl.value = String(routeIdx)
+        ROUTE = (ROUTES[routeIdx] || {}).stops || ROUTE
+        routeEl.addEventListener('change', () => switchRoute(parseInt(routeEl.value, 10)))
+      })()
+
+      function switchRoute(i) {
+        if (!ROUTES[i]) return
+        routeIdx = i
+        ROUTE = ROUTES[i].stops
+        routeEl.value = String(i)
+        idx = 0; revealed = false; lastMeta = null
+        if (token()) loadJunction(0)
+        else drawPanel('Trasa: ' + ROUTES[i].name)
+      }
+
+      init()
+
+      function init() {
+        camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1100)
+        scene = new THREE.Scene()
+        scene.add(camera) // so the head-locked panel (a child of camera) renders
+
+        const geo = new THREE.SphereGeometry(500, 60, 40)
+        geo.scale(-1, 1, 1)
+        material = new THREE.MeshBasicMaterial({ color: 0x0b1220 })
+        scene.add(new THREE.Mesh(geo, material))
+
+        const canvas = document.createElement('canvas')
+        canvas.width = 1024
+        canvas.height = 512
+        panelCtx = canvas.getContext('2d')
+        panelTex = new THREE.CanvasTexture(canvas)
+        panelTex.colorSpace = THREE.SRGBColorSpace
+        const panel = new THREE.Mesh(
+          new THREE.PlaneGeometry(1.4, 0.7),
+          new THREE.MeshBasicMaterial({ map: panelTex, transparent: true }),
+        )
+        panel.position.set(0, -0.42, -1.5)
+        camera.add(panel)
+
+        renderer = new THREE.WebGLRenderer({ antialias: true })
+        renderer.setPixelRatio(window.devicePixelRatio)
+        renderer.setSize(window.innerWidth, window.innerHeight)
+        renderer.xr.enabled = true
+        document.getElementById('app').appendChild(renderer.domElement)
+        document.body.appendChild(VRButton.createButton(renderer))
+
+        for (const i of [0, 1]) {
+          const c = renderer.xr.getController(i)
+          c.addEventListener('selectstart', advance)
+          scene.add(c)
+        }
+
+        const dom = renderer.domElement
+        dom.style.touchAction = 'none'
+        dom.addEventListener('pointerdown', (e) => { dragging = true; dx0 = e.clientX; dy0 = e.clientY; lon0 = lon; lat0 = lat })
+        dom.addEventListener('pointermove', (e) => { if (dragging) { lon = lon0 - (e.clientX - dx0) * 0.18; lat = lat0 + (e.clientY - dy0) * 0.18 } })
+        dom.addEventListener('pointerup', () => { dragging = false })
+        window.addEventListener('resize', onResize)
+        window.addEventListener('keydown', onKey)
+        document.getElementById('start').addEventListener('click', () => loadJunction(0))
+
+        renderer.setAnimationLoop(animate)
+
+        if (token()) loadJunction(0)
+        else { setStatus('Vlož Mapillary token a dej Načíst.'); drawPanel('Vlož Mapillary token (na PC) a dej „Načíst".') }
+      }
+
+      function token() { return (tokenEl.value || window.__MLY || localStorage.getItem('mly_token') || '').trim() }
+      function setStatus(s, err) { statusEl.innerHTML = err ? '<span class="err">' + s + '</span>' : s }
+
+      function onKey(e) {
+        if (e.code === 'ArrowRight' || e.code === 'Space') { e.preventDefault(); advance() }
+        else if (e.code === 'ArrowLeft') { e.preventDefault(); back() }
+        else if (e.code.startsWith('Digit')) {
+          const n = parseInt(e.code.slice(5), 10)
+          if (n >= 1 && ROUTES[n - 1]) { e.preventDefault(); switchRoute(n - 1) }
+        }
+      }
+
+      function advance() {
+        if (loading || ROUTE.length === 0) return
+        if (!revealed) { revealed = true; drawPanel() }
+        else if (idx < ROUTE.length - 1) loadJunction(idx + 1)
+        else drawPanel()
+      }
+      function back() { if (!loading && idx > 0) loadJunction(idx - 1) }
+
+      function distM(aLat, aLng, bLat, bLng) {
+        const x = ((bLng - aLng) * Math.PI) / 180 * Math.cos(((aLat + bLat) / 2) * Math.PI / 180)
+        const y = ((bLat - aLat) * Math.PI) / 180
+        return Math.sqrt(x * x + y * y) * 6371000
+      }
+
+      function swapPano(url) {
+        return new Promise((resolve, reject) => {
+          new THREE.TextureLoader().setCrossOrigin('anonymous').load(
+            url,
+            (tex) => { tex.colorSpace = THREE.SRGBColorSpace; const old = material.map; material.color.set(0xffffff); material.map = tex; material.needsUpdate = true; if (old) old.dispose(); resolve() },
+            undefined,
+            () => reject(new Error('texture load failed')),
+          )
+        })
+      }
+
+      async function loadJunction(i) {
+        const j = ROUTE[i]
+        if (!j) return
+        const tk = token()
+        if (!tk) { setStatus('Chybí Mapillary token.', true); return }
+        idx = i; revealed = false; loading = true; lastMeta = null
+        setStatus('Načítám 360° (' + (i + 1) + '/' + ROUTE.length + ')…')
+        drawPanel('Načítám 360°…')
+        try {
+          const d = 0.0025
+          const bbox = [j.lng - d, j.lat - d, j.lng + d, j.lat + d].join(',')
+          const url = 'https://graph.mapillary.com/images?access_token=' + encodeURIComponent(tk) +
+            '&fields=id,computed_geometry,is_pano,thumb_2048_url,captured_at&bbox=' + bbox + '&limit=300'
+          const res = await fetch(url)
+          if (!res.ok) { loading = false; setStatus('Mapillary chyba ' + res.status + ' — zkontroluj token.', true); drawPanel('Mapillary chyba ' + res.status + '.'); return }
+          const data = await res.json()
+          const panos = (data.data || []).filter((x) => x.is_pano && x.thumb_2048_url && x.computed_geometry)
+          if (panos.length === 0) { loading = false; lastMeta = { found: false }; setStatus('Tady není 360° — zkus další.', true); drawPanel(); return }
+          panos.sort((a, b) =>
+            distM(j.lat, j.lng, a.computed_geometry.coordinates[1], a.computed_geometry.coordinates[0]) -
+            distM(j.lat, j.lng, b.computed_geometry.coordinates[1], b.computed_geometry.coordinates[0]))
+          const best = panos[0]
+          const c = best.computed_geometry.coordinates
+          const dist = Math.round(distM(j.lat, j.lng, c[1], c[0]))
+          const year = best.captured_at ? new Date(best.captured_at).getFullYear() : '?'
+          await swapPano(best.thumb_2048_url)
+          lon = 0; lat = 0
+          lastMeta = { found: true, dist, year }
+          loading = false
+          setStatus('Křižovatka ' + (i + 1) + '/' + ROUTE.length + ' — ' + j.name)
+          drawPanel()
+        } catch (e) { loading = false; setStatus('Načtení selhalo: ' + (e && e.message), true); drawPanel('Načtení selhalo.') }
+      }
+
+      function onResize() {
+        camera.aspect = window.innerWidth / window.innerHeight
+        camera.updateProjectionMatrix()
+        renderer.setSize(window.innerWidth, window.innerHeight)
+      }
+
+      function animate() {
+        if (!renderer.xr.isPresenting) {
+          lat = Math.max(-85, Math.min(85, lat))
+          const phi = THREE.MathUtils.degToRad(90 - lat)
+          const theta = THREE.MathUtils.degToRad(lon)
+          camera.position.set(0, 0, 0)
+          camera.lookAt(500 * Math.sin(phi) * Math.cos(theta), 500 * Math.cos(phi), 500 * Math.sin(phi) * Math.sin(theta))
+        }
+        renderer.render(scene, camera)
+      }
+
+      // ---- in-scene info panel (canvas) ----
+      function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath() }
+      function wrap(ctx, text, x, y, maxW, lh) {
+        const words = String(text).split(' ')
+        let line = ''
+        for (const w of words) {
+          const t = line ? line + ' ' + w : w
+          if (ctx.measureText(t).width > maxW && line) { ctx.fillText(line, x, y); line = w; y += lh } else line = t
+        }
+        if (line) { ctx.fillText(line, x, y); y += lh }
+        return y
+      }
+      function drawPanel(msg) {
+        const ctx = panelCtx, W = 1024, H = 512, pad = 48
+        ctx.clearRect(0, 0, W, H)
+        ctx.fillStyle = 'rgba(15,23,42,0.92)'; rr(ctx, 8, 8, W - 16, H - 16, 28); ctx.fill()
+        ctx.fillStyle = '#6366f1'; rr(ctx, 8, 8, 12, H - 16, 6); ctx.fill()
+        ctx.textBaseline = 'top'; ctx.textAlign = 'left'
+        ctx.fillStyle = '#94a3b8'; ctx.font = '24px system-ui, sans-serif'
+        ctx.fillText('Křižovatka ' + (idx + 1) + ' / ' + ROUTE.length, pad, 26)
+
+        if (msg) { ctx.fillStyle = '#e2e8f0'; ctx.font = '30px system-ui'; wrap(ctx, msg, pad, 96, W - 2 * pad, 40); panelTex.needsUpdate = true; return }
+
+        const j = ROUTE[idx]
+        ctx.fillStyle = '#e2e8f0'; ctx.font = 'bold 30px system-ui'
+        let y = wrap(ctx, j.name, pad, 62, W - 2 * pad, 38)
+        ctx.fillStyle = '#818cf8'; ctx.font = '28px system-ui'
+        y = wrap(ctx, 'Komisař: „' + j.command + '"', pad, y + 6, W - 2 * pad, 36) + 6
+
+        if (lastMeta && lastMeta.found === false) { ctx.fillStyle = '#fca5a5'; ctx.font = '24px system-ui'; y = wrap(ctx, 'Tady Mapillary nemá 360°. Dej „dál" na další.', pad, y, W - 2 * pad, 32) }
+
+        if (!revealed) {
+          ctx.fillStyle = '#cbd5e1'; ctx.font = '26px system-ui'
+          wrap(ctx, 'Rozhlédni se: kam jedeš? komu dáš přednost? jaké jsou značky?', pad, y, W - 2 * pad, 34)
+          ctx.fillStyle = '#64748b'; ctx.font = '22px system-ui'
+          ctx.fillText('spoušť / → = ukázat řešení', pad, H - 82)
+        } else {
+          ctx.fillStyle = '#86efac'; ctx.font = '26px system-ui'
+          y = wrap(ctx, '→ ' + j.action, pad, y, W - 2 * pad, 34)
+          if (j.why) { ctx.fillStyle = '#94a3b8'; ctx.font = '22px system-ui'; y = wrap(ctx, j.why, pad, y + 4, W - 2 * pad, 28) }
+          if (j.mistake) { ctx.fillStyle = '#fcd34d'; ctx.font = '22px system-ui'; y = wrap(ctx, '! ' + j.mistake, pad, y + 4, W - 2 * pad, 28) }
+          ctx.fillStyle = '#64748b'; ctx.font = '22px system-ui'
+          ctx.fillText(idx < ROUTE.length - 1 ? 'spoušť / → = další křižovatka' : 'konec trasy — ← zpět', pad, H - 82)
+        }
+        if (lastMeta && lastMeta.found) { ctx.fillStyle = '#475569'; ctx.font = '20px system-ui'; ctx.fillText('© Mapillary CC-BY-SA · ' + lastMeta.year + ' · ~' + lastMeta.dist + ' m', pad, H - 44) }
+        panelTex.needsUpdate = true
+      }
+    </script>
+  </body>
+</html>
