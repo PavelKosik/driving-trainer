@@ -41,7 +41,7 @@ export function isExploreState(value: unknown): value is ExploreState {
     !!s &&
     Array.isArray(s.polygon) &&
     s.polygon.length >= 3 &&
-    s.polygon.every((p) => typeof p?.lat === 'number' && typeof p?.lng === 'number') &&
+    s.polygon.every((p) => Number.isFinite(p?.lat) && Number.isFinite(p?.lng)) &&
     Array.isArray(s.visited) &&
     s.visited.every((id) => typeof id === 'string')
   )
@@ -58,13 +58,25 @@ export function loadExploreState(storage: KeyValue): ExploreState {
   }
 }
 
+/** Progress persists best-effort; next successful save catches up. */
 export function saveExploreState(state: ExploreState, storage: KeyValue): void {
-  storage.setItem(EXPLORE_KEY, JSON.stringify(state))
+  try {
+    storage.setItem(EXPLORE_KEY, JSON.stringify(state))
+  } catch {
+    // quota exceeded — skip; state is still live in memory
+  }
 }
 
 function isNetworkCache(value: unknown): value is NetworkCache {
   const c = value as NetworkCache | null
-  return !!c && typeof c.hash === 'string' && Array.isArray(c.chunks)
+  return (
+    !!c &&
+    typeof c.hash === 'string' &&
+    Array.isArray(c.chunks) &&
+    c.chunks.every(
+      (k) => typeof k?.id === 'string' && typeof k?.mid?.lat === 'number' && typeof k?.mid?.lng === 'number',
+    )
+  )
 }
 
 export function loadNetworkCache(storage: KeyValue): NetworkCache | null {
@@ -96,6 +108,12 @@ export interface ExploreStore {
   resetVisited: () => void
 }
 
+/**
+ * Manages explore-mode state (polygon + visited chunks) with localStorage persistence.
+ *
+ * Single-consumer per-instance state: external writers (e.g. import) must force a
+ * remount to resync; in-memory state is not updated by direct storage mutations.
+ */
 export function useExplore(): ExploreStore {
   const storage: KeyValue = window.localStorage
   const [state, setState] = useState<ExploreState>(() => loadExploreState(storage))

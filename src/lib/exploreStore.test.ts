@@ -31,6 +31,20 @@ describe('isExploreState', () => {
     expect(isExploreState({ polygon: DEFAULT_POLYGON, visited: [1] })).toBe(false)
     expect(isExploreState({ polygon: [{ lat: 'x', lng: 0 }], visited: [] })).toBe(false)
   })
+  it('rejects non-finite coordinates', () => {
+    expect(
+      isExploreState({
+        polygon: [{ lat: NaN, lng: 0 }, { lat: 0, lng: 1 }, { lat: 1, lng: 1 }],
+        visited: [],
+      }),
+    ).toBe(false)
+    expect(
+      isExploreState({
+        polygon: [{ lat: Infinity, lng: 0 }, { lat: 0, lng: 1 }, { lat: 1, lng: 1 }],
+        visited: [],
+      }),
+    ).toBe(false)
+  })
 })
 
 describe('explore state persistence', () => {
@@ -86,5 +100,35 @@ describe('network cache', () => {
       removeItem: () => undefined,
     }
     expect(() => saveNetworkCache(cache, throwing)).not.toThrow()
+  })
+  it('returns null for chunks containing null elements', () => {
+    expect(
+      loadNetworkCache(fakeStorage({ [NETWORK_KEY]: JSON.stringify({ hash: 'x', chunks: [null] }) })),
+    ).toBeNull()
+  })
+  it('returns null for chunks missing mid', () => {
+    expect(
+      loadNetworkCache(
+        fakeStorage({
+          [NETWORK_KEY]: JSON.stringify({
+            hash: 'x',
+            chunks: [{ id: '1:0', wayId: 1, name: 'X', a: { lat: 0, lng: 0 }, b: { lat: 0, lng: 0 } }],
+          }),
+        }),
+      ),
+    ).toBeNull()
+  })
+})
+
+describe('explore state persistence — quota safety', () => {
+  it('swallows quota errors on saveExploreState', () => {
+    const throwing: KeyValue = {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('QuotaExceededError')
+      },
+      removeItem: () => undefined,
+    }
+    expect(() => saveExploreState(defaultExploreState(), throwing)).not.toThrow()
   })
 })
