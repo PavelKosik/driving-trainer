@@ -82,3 +82,115 @@ describe('chopWay', () => {
     expect(chopWay({ id: 1, geometry: [{ lat: 0, lon: 0 }] })).toEqual([])
   })
 })
+
+import {
+  buildNetwork,
+  coverage,
+  fetchStreetNetwork,
+  findNearbyChunkIds,
+  overpassQuery,
+  parseOverpass,
+  streetBreakdown,
+  VISIT_RADIUS,
+} from './streets'
+
+describe('findNearbyChunkIds', () => {
+  const chunks = chopWay(way150(7, 'Táborská')) // midpoints along lng 14.4, lat 0…0.00135
+  it('finds the chunk whose midpoint is within VISIT_RADIUS', () => {
+    // 0.00009° lat ≈ 10 m from the first chunk midpoint (lat 0.000135)
+    const ids = findNearbyChunkIds(chunks, { lat: 0.000135 + 0.00009, lng: 14.4 })
+    expect(ids).toContain('7:0')
+  })
+  it('ignores chunks beyond VISIT_RADIUS', () => {
+    // 0.0009° lat ≈ 100 m north of the last midpoint
+    const ids = findNearbyChunkIds(chunks, { lat: 0.00135 + 0.0009, lng: 14.4 })
+    expect(ids).toEqual([])
+  })
+  it('respects a custom radius', () => {
+    const ids = findNearbyChunkIds(chunks, { lat: 0.000135, lng: 14.4 }, 1)
+    expect(ids).toEqual(['7:0'])
+    expect(VISIT_RADIUS).toBe(30)
+  })
+})
+
+describe('coverage', () => {
+  const chunks = chopWay(way150()) // 5 chunks: 7:0 … 7:4
+  it('computes visited/total/pct', () => {
+    expect(coverage(chunks, new Set(['7:0']))).toEqual({ visited: 1, total: 5, pct: 20 })
+  })
+  it('ignores stale visited ids not in the network', () => {
+    expect(coverage(chunks, new Set(['99:0'])).visited).toBe(0)
+  })
+  it('handles an empty network', () => {
+    expect(coverage([], new Set())).toEqual({ visited: 0, total: 0, pct: 0 })
+  })
+})
+
+describe('streetBreakdown', () => {
+  it('groups by street name and sorts least-finished first', () => {
+    const a = chopWay(way150(1, 'Hotová')) // 5 chunks
+    const b = chopWay(way150(2, 'Nezačatá'))
+    const visited = new Set(a.map((c) => c.id)) // all of Hotová
+    const rows = streetBreakdown([...a, ...b], visited)
+    expect(rows[0]).toEqual({ name: 'Nezačatá', visited: 0, total: 5, pct: 0 })
+    expect(rows[1]).toEqual({ name: 'Hotová', visited: 5, total: 5, pct: 100 })
+  })
+})
+
+describe('overpassQuery', () => {
+  it('embeds the polygon and drivable highway filter', () => {
+    const q = overpassQuery(square)
+    expect(q).toContain('poly:"0 0 0 1 1 1 1 0"')
+    expect(q).toContain('residential')
+    expect(q).toContain('out geom')
+  })
+})
+
+describe('parseOverpass', () => {
+  it('extracts ways with geometry', () => {
+    const data = {
+      elements: [
+        { type: 'way', id: 1, tags: { name: 'X' }, geometry: [{ lat: 0, lon: 0 }, { lat: 1, lon: 1 }] },
+        { type: 'node', id: 2 },
+        { type: 'way', id: 3 }, // no geometry → dropped
+      ],
+    }
+    const ways = parseOverpass(data)
+    expect(ways).toHaveLength(1)
+    expect(ways[0].id).toBe(1)
+  })
+  it('throws on a malformed response', () => {
+    expect(() => parseOverpass({ remark: 'timeout' })).toThrow()
+  })
+})
+
+describe('buildNetwork', () => {
+  it('drops chunks whose midpoint is outside the polygon', () => {
+    // square is lat/lng 0…1; this way sits far away at lat 5
+    const outside: RawWay = { id: 9, geometry: [{ lat: 5, lon: 0.5 }, { lat: 5.00135, lon: 0.5 }] }
+    const inside: RawWay = { id: 8, geometry: [{ lat: 0.5, lon: 0.5 }, { lat: 0.50135, lon: 0.5 }] }
+    const chunks = buildNetwork([outside, inside], square)
+    expect(chunks.length).toBeGreaterThan(0)
+    expect(chunks.every((c) => c.wayId === 8)).toBe(true)
+  })
+})
+
+describe('fetchStreetNetwork', () => {
+  it('POSTs the query and returns chopped chunks', async () => {
+    const fakeFetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(init?.body)).toContain('data=')
+      return {
+        ok: true,
+        json: async () => ({
+          elements: [{ type: 'way', id: 8, geometry: [{ lat: 0.5, lon: 0.5 }, { lat: 0.50135, lon: 0.5 }] }],
+        }),
+      } as Response
+    }) as typeof fetch
+    const chunks = await fetchStreetNetwork(square, fakeFetch)
+    expect(chunks).toHaveLength(5)
+  })
+  it('rejects on a non-OK response', async () => {
+    const fakeFetch = (async () => ({ ok: false, status: 504 }) as Response) as typeof fetch
+    await expect(fetchStreetNetwork(square, fakeFetch)).rejects.toThrow('504')
+  })
+})

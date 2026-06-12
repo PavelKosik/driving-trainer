@@ -1,4 +1,4 @@
-import { distanceMeters } from './geo'
+import { distanceMeters, toRad } from './geo'
 
 // ---------------------------------------------------------------------------
 // Street network for the explore mode: ways fetched from Overpass, chopped
@@ -86,4 +86,104 @@ export function chopWay(way: RawWay, chunkLen: number = CHUNK_LEN): StreetChunk[
   }
   if (acc > 5) push(chunkStart, pts[pts.length - 1])
   return chunks
+}
+
+// --- Snapping & coverage --------------------------------------------------
+
+const METERS_PER_DEG_LAT = 111_320
+
+/**
+ * Ids of chunks whose midpoint lies within `radius` metres of `pos`.
+ * Cheap bounding-box pre-filter first, exact great-circle distance second.
+ */
+export function findNearbyChunkIds(
+  chunks: StreetChunk[],
+  pos: LatLng,
+  radius: number = VISIT_RADIUS,
+): string[] {
+  const dLat = radius / METERS_PER_DEG_LAT
+  const dLng = radius / (METERS_PER_DEG_LAT * Math.max(0.2, Math.cos(toRad(pos.lat))))
+  const out: string[] = []
+  for (const c of chunks) {
+    if (Math.abs(c.mid.lat - pos.lat) > dLat || Math.abs(c.mid.lng - pos.lng) > dLng) continue
+    if (distanceMeters(c.mid.lat, c.mid.lng, pos.lat, pos.lng) <= radius) out.push(c.id)
+  }
+  return out
+}
+
+export interface Coverage {
+  visited: number
+  total: number
+  pct: number
+}
+
+export function coverage(chunks: StreetChunk[], visited: ReadonlySet<string>): Coverage {
+  const total = chunks.length
+  let seen = 0
+  for (const c of chunks) if (visited.has(c.id)) seen++
+  return { visited: seen, total, pct: total ? Math.round((seen / total) * 100) : 0 }
+}
+
+export interface StreetCoverage {
+  name: string
+  visited: number
+  total: number
+  pct: number
+}
+
+/** Per-street-name coverage, least-finished first (then alphabetical). */
+export function streetBreakdown(
+  chunks: StreetChunk[],
+  visited: ReadonlySet<string>,
+): StreetCoverage[] {
+  const byName = new Map<string, { visited: number; total: number }>()
+  for (const c of chunks) {
+    const row = byName.get(c.name) ?? { visited: 0, total: 0 }
+    row.total++
+    if (visited.has(c.id)) row.visited++
+    byName.set(c.name, row)
+  }
+  return [...byName.entries()]
+    .map(([name, r]) => ({ name, ...r, pct: Math.round((r.visited / r.total) * 100) }))
+    .sort((a, b) => a.pct - b.pct || a.name.localeCompare(b.name, 'cs'))
+}
+
+// --- Overpass -------------------------------------------------------------
+
+export const OVERPASS_URL = 'https://overpass-api.de/api/interpreter'
+
+const DRIVABLE =
+  'motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street' +
+  '|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link'
+
+export function overpassQuery(polygon: LatLng[]): string {
+  const poly = polygon.map((p) => `${p.lat} ${p.lng}`).join(' ')
+  return `[out:json][timeout:60];way["highway"~"^(${DRIVABLE})$"](poly:"${poly}");out geom;`
+}
+
+export function parseOverpass(data: unknown): RawWay[] {
+  const elements = (data as { elements?: unknown[] } | null)?.elements
+  if (!Array.isArray(elements)) throw new Error('Neplatná odpověď Overpass API.')
+  return elements.filter((e): e is RawWay => {
+    const w = e as RawWay & { type?: string }
+    return w?.type === 'way' && Array.isArray(w.geometry) && w.geometry.length >= 2
+  })
+}
+
+/** Chop all ways and keep only chunks inside the polygon. */
+export function buildNetwork(ways: RawWay[], polygon: LatLng[]): StreetChunk[] {
+  return ways.flatMap((w) => chopWay(w)).filter((c) => pointInPolygon(c.mid, polygon))
+}
+
+export async function fetchStreetNetwork(
+  polygon: LatLng[],
+  fetchFn: typeof fetch = fetch,
+): Promise<StreetChunk[]> {
+  const res = await fetchFn(OVERPASS_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'data=' + encodeURIComponent(overpassQuery(polygon)),
+  })
+  if (!res.ok) throw new Error(`Overpass HTTP ${res.status}`)
+  return buildNetwork(parseOverpass(await res.json()), polygon)
 }
