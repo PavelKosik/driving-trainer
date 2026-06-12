@@ -21,8 +21,21 @@ export interface NetworkCache {
   chunks: StreetChunk[]
 }
 
-/** Default exam polygon: Nusle / Pankrác around the autoškola. */
+/**
+ * Default exam polygon: Bohdalec / Vršovice / Michle / Záběhlice around the
+ * exam starting point (Nad Vršovskou horou 88/4).
+ */
 export const DEFAULT_POLYGON: LatLng[] = [
+  { lat: 50.075, lng: 14.445 },
+  { lat: 50.075, lng: 14.495 },
+  { lat: 50.062, lng: 14.505 },
+  { lat: 50.045, lng: 14.495 },
+  { lat: 50.045, lng: 14.445 },
+  { lat: 50.058, lng: 14.435 },
+]
+
+/** Pre-2026-06-12 default (Nusle/Pankrác guess) — silently upgraded to the new default on load. */
+const LEGACY_POLYGON: LatLng[] = [
   { lat: 50.071, lng: 14.408 },
   { lat: 50.071, lng: 14.45 },
   { lat: 50.052, lng: 14.455 },
@@ -52,7 +65,11 @@ export function loadExploreState(storage: KeyValue): ExploreState {
   if (!raw) return defaultExploreState()
   try {
     const parsed = JSON.parse(raw)
-    return isExploreState(parsed) ? parsed : defaultExploreState()
+    if (!isExploreState(parsed)) return defaultExploreState()
+    if (JSON.stringify(parsed.polygon) === JSON.stringify(LEGACY_POLYGON)) {
+      return { ...parsed, polygon: DEFAULT_POLYGON.map((p) => ({ ...p })) }
+    }
+    return parsed
   } catch {
     return defaultExploreState()
   }

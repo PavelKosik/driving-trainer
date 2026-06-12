@@ -209,6 +209,7 @@ export interface CoverageMapProps {
   onTeleport: (p: LatLng) => void
   junctions: Junction[]
   school: { name: string; lat: number; lng: number }
+  start: { name: string; lat: number; lng: number }
   center: LatLng
   zoom: number
 }
@@ -243,6 +244,10 @@ export function CoverageMap(props: CoverageMapProps) {
       <Marker
         position={[props.school.lat, props.school.lng]}
         icon={labelIcon('🏫 Autoškola', 'school')}
+      />
+      <Marker
+        position={[props.start.lat, props.start.lng]}
+        icon={labelIcon('🏁 Start zkoušky', 'school')}
       />
     </MapContainer>
   )

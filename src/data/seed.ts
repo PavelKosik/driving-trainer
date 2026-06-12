@@ -11,6 +11,9 @@ import type { ExamArea } from '../types/model'
 
 const SCHOOL = { name: 'Autoškola Tacca Car — Marie Cibulkové 379/14', lat: 50.05931, lng: 14.42775 }
 
+/** Where the practical exam actually starts: zkušební místo, Nad Vršovskou horou 88/4, Bohdalec. */
+export const EXAM_START = { name: 'Start zkoušky — Nad Vršovskou horou 88/4', lat: 50.06122, lng: 14.47397 }
+
 export const seedArea: ExamArea = {
   name: 'Praha 4 — zkušební oblast (Nusle / Pankrác)',
   school: SCHOOL,

@@ -66,6 +66,27 @@ describe('explore state persistence', () => {
     const s = fakeStorage({ [EXPLORE_KEY]: JSON.stringify({ foo: 1 }) })
     expect(loadExploreState(s)).toEqual(defaultExploreState())
   })
+  it('migrates the legacy Nusle default polygon to the new default, keeping visited', () => {
+    const legacy = [
+      { lat: 50.071, lng: 14.408 },
+      { lat: 50.071, lng: 14.45 },
+      { lat: 50.052, lng: 14.455 },
+      { lat: 50.043, lng: 14.443 },
+      { lat: 50.043, lng: 14.414 },
+      { lat: 50.057, lng: 14.405 },
+    ]
+    const s = fakeStorage({ [EXPLORE_KEY]: JSON.stringify({ polygon: legacy, visited: ['1:0'] }) })
+    expect(loadExploreState(s)).toEqual({ polygon: DEFAULT_POLYGON, visited: ['1:0'] })
+  })
+  it('does not touch a user-edited polygon', () => {
+    const custom = [
+      { lat: 50.06, lng: 14.41 },
+      { lat: 50.06, lng: 14.46 },
+      { lat: 50.04, lng: 14.44 },
+    ]
+    const s = fakeStorage({ [EXPLORE_KEY]: JSON.stringify({ polygon: custom, visited: [] }) })
+    expect(loadExploreState(s)).toEqual({ polygon: custom, visited: [] })
+  })
 })
 
 describe('exportableExploreState', () => {

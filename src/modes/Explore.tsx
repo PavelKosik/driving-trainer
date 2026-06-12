@@ -10,6 +10,7 @@ import {
   type StreetChunk,
 } from '../lib/streets'
 import { loadNetworkCache, saveNetworkCache, useExplore } from '../lib/exploreStore'
+import { EXAM_START } from '../data/seed'
 import { PanoView, type PanoTarget } from '../components/PanoView'
 import { CoverageMap } from '../components/CoverageMap'
 
@@ -191,7 +192,7 @@ export function Explore({ area }: Props) {
         <div className="explore-pane">
           <PanoView
             apiKey={key}
-            initial={{ lat: area.school.lat, lng: area.school.lng }}
+            initial={{ lat: EXAM_START.lat, lng: EXAM_START.lng }}
             target={target}
             onMove={handleMove}
             onNoPano={() => setNoPano(true)}
@@ -212,7 +213,8 @@ export function Explore({ area }: Props) {
             onTeleport={teleport}
             junctions={area.junctions}
             school={area.school}
-            center={{ lat: area.center.lat, lng: area.center.lng }}
+            start={EXAM_START}
+            center={{ lat: EXAM_START.lat, lng: EXAM_START.lng }}
             zoom={area.zoom}
           />
         </div>
