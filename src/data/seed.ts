@@ -14,6 +14,20 @@ const SCHOOL = { name: 'Autoškola Tacca Car — Marie Cibulkové 379/14', lat: 
 /** Where the practical exam actually starts: zkušební místo, Nad Vršovskou horou 88/4, Bohdalec. */
 export const EXAM_START = { name: 'Start zkoušky — Nad Vršovskou horou 88/4', lat: 50.06122, lng: 14.47397 }
 
+/**
+ * Gas stations near the exam start (coords from OpenStreetMap) — the examiner's
+ * "pojedeme k čerpací stanici" targets. The Bohdalecká cluster is minutes away.
+ */
+export const FUEL_STATIONS: { name: string; lat: number; lng: number }[] = [
+  { name: 'MOL — Bohdalecká (sever)', lat: 50.06139, lng: 14.47106 },
+  { name: 'Shell — Bohdalecká', lat: 50.06036, lng: 14.47015 },
+  { name: 'MOL — Bohdalecká (jih)', lat: 50.05914, lng: 14.47086 },
+  { name: 'OMV — Bohdalecká / Michle', lat: 50.05555, lng: 14.47147 },
+  { name: 'Brutus — U Plynárny', lat: 50.06236, lng: 14.45325 },
+  { name: 'Shell — Jižní spojka', lat: 50.0588, lng: 14.4833 },
+  { name: 'Prim — V Korytech', lat: 50.07036, lng: 14.48692 },
+]
+
 export const seedArea: ExamArea = {
   name: 'Praha 4 — zkušební oblast (Nusle / Pankrác)',
   school: SCHOOL,

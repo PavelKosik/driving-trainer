@@ -10,7 +10,7 @@ import {
   type StreetChunk,
 } from '../lib/streets'
 import { loadNetworkCache, saveNetworkCache, useExplore } from '../lib/exploreStore'
-import { EXAM_START } from '../data/seed'
+import { EXAM_START, FUEL_STATIONS } from '../data/seed'
 import { PanoView, type PanoTarget } from '../components/PanoView'
 import { CoverageMap } from '../components/CoverageMap'
 
@@ -214,6 +214,7 @@ export function Explore({ area }: Props) {
             junctions={area.junctions}
             school={area.school}
             start={EXAM_START}
+            fuel={FUEL_STATIONS}
             center={{ lat: EXAM_START.lat, lng: EXAM_START.lng }}
             zoom={area.zoom}
           />

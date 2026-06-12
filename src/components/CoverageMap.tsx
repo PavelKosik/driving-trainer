@@ -210,6 +210,7 @@ export interface CoverageMapProps {
   junctions: Junction[]
   school: { name: string; lat: number; lng: number }
   start: { name: string; lat: number; lng: number }
+  fuel: { name: string; lat: number; lng: number }[]
   center: LatLng
   zoom: number
 }
@@ -249,6 +250,11 @@ export function CoverageMap(props: CoverageMapProps) {
         position={[props.start.lat, props.start.lng]}
         icon={labelIcon('🏁 Start zkoušky', 'school')}
       />
+      {props.fuel.map((f) => (
+        <Marker key={f.name} position={[f.lat, f.lng]} icon={labelIcon('⛽', 'dest')}>
+          <Tooltip>{f.name}</Tooltip>
+        </Marker>
+      ))}
     </MapContainer>
   )
 }
