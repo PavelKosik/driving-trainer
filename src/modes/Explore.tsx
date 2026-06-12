@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ExamArea } from '../types/model'
 import {
   coverage,
@@ -36,7 +36,10 @@ export function Explore({ area }: Props) {
 
   const visited = useMemo(() => new Set(ex.state.visited), [ex.state.visited])
 
+  const genRef = useRef(0)
+
   const loadNetwork = useCallback(async (polygon: LatLng[]) => {
+    const gen = ++genRef.current
     const hash = polygonHash(polygon)
     const cached = loadNetworkCache(window.localStorage)
     if (cached && cached.hash === hash) {
@@ -47,11 +50,12 @@ export function Explore({ area }: Props) {
     setNetStatus('loading')
     try {
       const fresh = await fetchStreetNetwork(polygon)
+      if (gen !== genRef.current) return // a newer request superseded this one
       saveNetworkCache({ hash, chunks: fresh }, window.localStorage)
       setChunks(fresh)
       setNetStatus('ready')
     } catch {
-      setNetStatus('error')
+      if (gen === genRef.current) setNetStatus('error')
     }
   }, [])
 
@@ -69,6 +73,15 @@ export function Explore({ area }: Props) {
     [chunks, ex.markVisited],
   )
 
+  // Mark the starting position once the street network arrives (the panorama
+  // usually reports its first position before the Overpass fetch finishes).
+  useEffect(() => {
+    if (!pos || chunks.length === 0) return
+    const ids = findNearbyChunkIds(chunks, pos)
+    if (ids.length) ex.markVisited(ids)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chunks])
+
   const teleport = useCallback((p: LatLng) => {
     setNoPano(false)
     setTarget((t) => ({ lat: p.lat, lng: p.lng, seq: (t?.seq ?? 0) + 1 }))
@@ -81,10 +94,15 @@ export function Explore({ area }: Props) {
   }, [noPano])
 
   const cov = useMemo(() => coverage(chunks, visited), [chunks, visited])
-  const unfinished = useMemo(
-    () => streetBreakdown(chunks, visited).filter((s) => s.pct < 100),
-    [chunks, visited],
-  )
+  const unfinished = useMemo(() => {
+    const firstUnvisited = new Map<string, StreetChunk>()
+    for (const c of chunks) {
+      if (!visited.has(c.id) && !firstUnvisited.has(c.name)) firstUnvisited.set(c.name, c)
+    }
+    return streetBreakdown(chunks, visited)
+      .filter((s) => s.pct < 100)
+      .map((s) => ({ ...s, jumpTo: firstUnvisited.get(s.name)?.mid ?? null }))
+  }, [chunks, visited])
 
   if (!key || authError) {
     return (
@@ -93,7 +111,7 @@ export function Explore({ area }: Props) {
           <p>🔑 Průzkum potřebuje Google API klíč s „Maps JavaScript API".</p>
           <p className="muted">
             {authError
-              ? 'Klíč byl odmítnut. Zkontroluj, že má povolené „Maps JavaScript API" a že projekt má aktivní billing (free tier 10 000 zobrazení/měsíc bohatě stačí).'
+              ? 'Google Maps se nepodařilo načíst. Zkontroluj připojení a že klíč má povolené „Maps JavaScript API" a projekt aktivní billing (free tier 10 000 zobrazení/měsíc bohatě stačí).'
               : 'Zkopíruj .env.local.example → .env.local, vlož klíč s povoleným „Maps JavaScript API" + billingem a restartuj npm run dev.'}
           </p>
         </div>
@@ -204,18 +222,15 @@ export function Explore({ area }: Props) {
           <summary className="muted">Nedokončené ulice ({unfinished.length}) — klikni pro skok</summary>
           <table>
             <tbody>
-              {unfinished.map((s) => {
-                const first = chunks.find((c) => c.name === s.name && !visited.has(c.id))
-                return (
-                  <tr key={s.name} onClick={() => first && teleport(first.mid)}>
-                    <td>{s.name}</td>
-                    <td>{s.pct} %</td>
-                    <td>
-                      {s.visited}/{s.total}
-                    </td>
-                  </tr>
-                )
-              })}
+              {unfinished.map((s) => (
+                <tr key={s.name} onClick={() => s.jumpTo && teleport(s.jumpTo)}>
+                  <td>{s.name}</td>
+                  <td>{s.pct} %</td>
+                  <td>
+                    {s.visited}/{s.total}
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </details>

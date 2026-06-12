@@ -23,7 +23,6 @@ function StreetLayer({ chunks, visited }: { chunks: StreetChunk[]; visited: Read
   const appliedRef = useRef<Set<string>>(new Set())
 
   useEffect(() => {
-    const renderer = L.canvas({ padding: 0.3 })
     const group = L.layerGroup()
     const lines = new Map<string, L.Polyline>()
     for (const c of chunks) {
@@ -32,7 +31,7 @@ function StreetLayer({ chunks, visited }: { chunks: StreetChunk[]; visited: Read
           [c.a.lat, c.a.lng],
           [c.b.lat, c.b.lng],
         ],
-        { ...(visited.has(c.id) ? VISITED_STYLE : UNVISITED_STYLE), renderer, interactive: false },
+        { ...(visited.has(c.id) ? VISITED_STYLE : UNVISITED_STYLE), interactive: false },
       )
       lines.set(c.id, line)
       group.addLayer(line)
@@ -110,7 +109,7 @@ function LiveMarker({ pos, heading, follow }: { pos: LatLng | null; heading: num
 function ClickTeleport({ enabled, onTeleport }: { enabled: boolean; onTeleport: (p: LatLng) => void }) {
   useMapEvents({
     click(e) {
-      if (enabled) onTeleport({ lat: e.latlng.lat, lng: e.latlng.lng })
+      if (enabled && e.originalEvent.detail <= 1) onTeleport({ lat: e.latlng.lat, lng: e.latlng.lng })
     },
   })
   return null

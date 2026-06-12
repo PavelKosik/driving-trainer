@@ -41,6 +41,23 @@ export function PanoView({ apiKey, initial, target, onMove, onNoPano, onAuthErro
   const cb = useRef({ onMove, onNoPano, onAuthError })
   cb.current = { onMove, onNoPano, onAuthError }
   const initialRef = useRef(initial)
+  const pendingTargetRef = useRef<PanoTarget | null>(null)
+
+  const goTo = (svc: google.maps.StreetViewService, pano: google.maps.StreetViewPanorama, t: PanoTarget) => {
+    void pano // call sites assert a live panorama; the result is applied via panoRef
+    svc
+      .getPanorama({
+        location: { lat: t.lat, lng: t.lng },
+        radius: 60,
+        sources: [google.maps.StreetViewSource.OUTDOOR],
+      })
+      .then(({ data }) => {
+        const id = data.location?.pano
+        if (id && panoRef.current) panoRef.current.setPano(id)
+        else cb.current.onNoPano()
+      })
+      .catch(() => cb.current.onNoPano())
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -64,28 +81,34 @@ export function PanoView({ apiKey, initial, target, onMove, onNoPano, onAuthErro
         pano.addListener('position_changed', report)
         pano.addListener('pov_changed', report)
         report()
+        if (pendingTargetRef.current) {
+          goTo(svcRef.current, pano, pendingTargetRef.current)
+          pendingTargetRef.current = null
+        }
       })
       .catch(() => cb.current.onAuthError())
     return () => {
       cancelled = true
+      if (panoRef.current && typeof google !== 'undefined') {
+        google.maps.event.clearInstanceListeners(panoRef.current)
+        panoRef.current.setVisible(false)
+      }
       panoRef.current = null
       svcRef.current = null
+      delete window.gm_authFailure
     }
+    // goTo is stable in behavior (uses refs); deliberately not a dependency.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiKey])
 
   useEffect(() => {
-    if (!target || !svcRef.current || !panoRef.current) return
-    svcRef.current
-      .getPanorama({
-        location: { lat: target.lat, lng: target.lng },
-        radius: 60,
-        source: google.maps.StreetViewSource.OUTDOOR,
-      })
-      .then(({ data }) => {
-        const id = data.location?.pano
-        if (id && panoRef.current) panoRef.current.setPano(id)
-      })
-      .catch(() => cb.current.onNoPano())
+    if (!target) return
+    if (!svcRef.current || !panoRef.current) {
+      pendingTargetRef.current = target
+      return
+    }
+    goTo(svcRef.current, panoRef.current, target)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target])
 
   return <div ref={divRef} className="pano" />
