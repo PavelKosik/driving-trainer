@@ -43,8 +43,7 @@ export function PanoView({ apiKey, initial, target, onMove, onNoPano, onAuthErro
   const initialRef = useRef(initial)
   const pendingTargetRef = useRef<PanoTarget | null>(null)
 
-  const goTo = (svc: google.maps.StreetViewService, pano: google.maps.StreetViewPanorama, t: PanoTarget) => {
-    void pano // call sites assert a live panorama; the result is applied via panoRef
+  const goTo = (svc: google.maps.StreetViewService, t: PanoTarget) => {
     svc
       .getPanorama({
         location: { lat: t.lat, lng: t.lng },
@@ -82,7 +81,7 @@ export function PanoView({ apiKey, initial, target, onMove, onNoPano, onAuthErro
         pano.addListener('pov_changed', report)
         report()
         if (pendingTargetRef.current) {
-          goTo(svcRef.current, pano, pendingTargetRef.current)
+          goTo(svcRef.current, pendingTargetRef.current)
           pendingTargetRef.current = null
         }
       })
@@ -107,7 +106,7 @@ export function PanoView({ apiKey, initial, target, onMove, onNoPano, onAuthErro
       pendingTargetRef.current = target
       return
     }
-    goTo(svcRef.current, panoRef.current, target)
+    goTo(svcRef.current, target)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target])
 
