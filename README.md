@@ -5,6 +5,8 @@ A desktop study & rehearsal tool for the **Prague 4 practical driving exam area*
 the area map, real Street View at each junction, route rehearsal, drills, an
 orientation game ("which way is Vyšehrad?"), and a pre-drive checklist.
 
+> Built with [Claude Code](https://claude.com/claude-code).
+
 The point: **filling it with junction knowledge is the studying.** Software is done;
 the area-knowledge grows as you study each junction in Street View.
 
